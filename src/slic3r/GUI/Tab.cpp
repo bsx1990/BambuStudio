@@ -3366,6 +3366,32 @@ void TabPrint::toggle_options()
 
     m_config_manipulation.toggle_print_fff_options(m_config, int(intptr_t(m_extruder_switch->GetClientData())), m_type < Preset::TYPE_COUNT);
 
+    const bool wave_overhangs_enabled = m_config->opt_bool("wave_overhangs");
+    for (const char *opt_key : {
+             "wave_overhangs_instead_of_bridges",
+             "wave_overhang_outer_perimeters",
+             "wave_overhang_perimeter_overlap",
+             "wave_overhang_minimum_width",
+             "wave_overhang_pattern",
+             "wave_overhang_line_spacing",
+             "wave_overhang_flow_mm3_per_mm",
+             "wave_overhang_print_speed",
+             "wave_overhang_debug_gcode",
+             "wave_overhang_min_length",
+             "wave_overhang_max_iterations",
+             "wave_overhang_min_new_area",
+             "wave_overhang_corner_taper_enable",
+         })
+        toggle_option(opt_key, wave_overhangs_enabled);
+
+    const bool corner_taper_enabled = wave_overhangs_enabled && m_config->opt_bool("wave_overhang_corner_taper_enable");
+    for (const char *opt_key : {
+             "wave_overhang_line_spacing_corner",
+             "wave_overhang_corner_taper_distance",
+             "wave_overhang_corner_angle_threshold",
+         })
+        toggle_option(opt_key, corner_taper_enabled);
+
     Field *field = m_active_page->get_field("support_style");
     auto   support_type = m_config->opt_enum<SupportType>("support_type");
     if (auto choice = dynamic_cast<Choice*>(field)) {

@@ -4267,10 +4267,11 @@ void PrintConfigDef::init_fff_params()
     def = this->add("wave_overhang_outer_perimeters", coInt);
     def->label = L("Outer perimeters");
     def->category = L("Strength");
-    def->tooltip = L("Number of normal outer perimeters to keep before wave paths start. "
-                     "This first implementation keeps existing walls and uses this value as an algorithm hint.");
+    def->tooltip = L("Keep the outermost wall before wave paths start. "
+                     "Set to 0 to replace all walls in the wave-overhang region, or 1 to preserve the outermost wall.");
     def->mode = comAdvanced;
     def->min = 0;
+    def->max = 1;
     def->set_default_value(new ConfigOptionInt(1));
 
     def = this->add("wave_overhang_perimeter_overlap", coFloat);
@@ -4339,7 +4340,7 @@ void PrintConfigDef::init_fff_params()
     def->category = L("Strength");
     def->tooltip = L("Emit comments around wave-overhang extrusions in generated G-code.");
     def->mode = comAdvanced;
-    def->set_default_value(new ConfigOptionBool(true));
+    def->set_default_value(new ConfigOptionBool(false));
 
     def = this->add("wave_overhang_min_length", coFloat);
     def->label = L("Minimum length");

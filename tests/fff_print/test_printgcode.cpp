@@ -15,21 +15,42 @@ boost::regex perimeters_regex("G1 X[-0-9.]* Y[-0-9.]* E[-0-9.]* ; perimeter");
 boost::regex infill_regex("G1 X[-0-9.]* Y[-0-9.]* E[-0-9.]* ; infill");
 boost::regex skirt_regex("G1 X[-0-9.]* Y[-0-9.]* E[-0-9.]* ; skirt");
 
-TEST_CASE("Wave overhang paths remain compatible with tool ordering", "[WaveOverhangs]")
+TEST_CASE("Wave overhang paths do not depend on overhang wall detection", "[WaveOverhangs]")
 {
+    for (const std::string &wall_generator : { "classic", "arachne" }) {
+        DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+        config.set_deserialize_strict({
+            { "layer_height", 0.2 },
+            { "first_layer_height", 0.2 },
+            { "start_gcode", "" },
+            { "wall_generator", wall_generator },
+            { "detect_overhang_wall", false },
+            { "wave_overhangs", true },
+            { "wave_overhangs_instead_of_bridges", true },
+            { "wave_overhang_debug_gcode", true },
+        });
+
+        INFO("Wall generator: " << wall_generator);
+        std::string gcode;
+        REQUIRE_NOTHROW(gcode = Slic3r::Test::slice({ TestMesh::overhang }, config, true));
+        REQUIRE(gcode.find(";WAVE_OVERHANG_START") != std::string::npos);
+        REQUIRE(gcode.find(";WAVE_OVERHANG_END") != std::string::npos);
+    }
+
     DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
     config.set_deserialize_strict({
         { "layer_height", 0.2 },
         { "first_layer_height", 0.2 },
         { "start_gcode", "" },
+        { "detect_overhang_wall", false },
         { "wave_overhangs", true },
         { "wave_overhangs_instead_of_bridges", true },
-        { "wave_overhang_debug_gcode", true },
     });
 
     std::string gcode;
     REQUIRE_NOTHROW(gcode = Slic3r::Test::slice({ TestMesh::overhang }, config, true));
-    REQUIRE(!gcode.empty());
+    CHECK(gcode.find(";WAVE_OVERHANG_START") == std::string::npos);
+    CHECK(gcode.find(";WAVE_OVERHANG_END") == std::string::npos);
 }
 
 SCENARIO( "PrintGCode basic functionality", "[PrintGCode]") {
