@@ -15,6 +15,7 @@
 #include <thread>
 #include <tuple>
 #include <unordered_set>
+#include <boost/log/trivial.hpp>
 #include "OverhangDetector.hpp"
 #include "FuzzySkin.hpp"
 #include "WaveOverhangs/WaveOverhangs.hpp"
@@ -89,7 +90,7 @@ static std::tuple<std::vector<ExtrusionPaths>, Polygons> generate_wave_overhang_
 
 static int kept_wave_overhang_perimeters(const PrintRegionConfig &region_config, int perimeter_count)
 {
-    return std::max(0, std::min(region_config.wave_overhang_outer_perimeters.value, perimeter_count));
+    return std::min(std::clamp(region_config.wave_overhang_outer_perimeters.value, 0, 1), std::max(0, perimeter_count));
 }
 
 static ExPolygons expand_wave_overhang_target_area(const ExPolygons &infill_area, int perimeter_count, int kept_perimeters, coord_t perimeter_spacing)
@@ -224,12 +225,15 @@ static bool prepend_wave_overhang_paths_to_last_island(
     const Polygons &filled_area,
     int kept_perimeters)
 {
-    if (wave_paths.empty() || loops.entities.empty())
+    if (wave_paths.empty())
         return false;
 
-    auto *island_perimeters = dynamic_cast<ExtrusionEntityCollection*>(loops.entities.back());
-    if (island_perimeters == nullptr)
+    auto *island_perimeters = loops.entities.empty() ? nullptr : dynamic_cast<ExtrusionEntityCollection*>(loops.entities.back());
+    if (island_perimeters == nullptr) {
+        BOOST_LOG_TRIVIAL(warning) << "Wave overhang paths were generated but could not be inserted into the perimeter island";
+        assert(island_perimeters != nullptr && "Wave overhang perimeter island has an unexpected type");
         return false;
+    }
 
     prepend_wave_overhang_paths(*island_perimeters, std::move(wave_paths), filled_area, kept_perimeters);
     return true;
@@ -1616,7 +1620,7 @@ void PerimeterGenerator::process_classic()
         }
 
         Polygons wave_filled_area;
-        if (!m_spiral_vase && this->config->detect_overhang_wall && this->config->wave_overhangs.value &&
+        if (!m_spiral_vase && this->config->wave_overhangs.value &&
             this->lower_slices != nullptr && !m_lower_polygons_series.empty() &&
             this->config->wall_loops > 0 && this->layer_id > this->object_config->raft_layers) {
             const int perimeter_count = loop_number + 1;
@@ -1716,7 +1720,7 @@ void PerimeterGenerator::process_arachne()
     coord_t solid_infill_spacing = this->solid_infill_flow.scaled_spacing();
 
     // prepare grown lower layer slices for overhang detection
-    if (this->lower_slices != nullptr && this->config->detect_overhang_wall) {
+    if (this->lower_slices != nullptr && (this->config->detect_overhang_wall || this->config->wave_overhangs.value)) {
         // We consider overhang any part where the entire nozzle diameter is not supported by the
         // lower layer, so we take lower slices and offset them by half the nozzle diameter used
         // in the current layer
@@ -2028,7 +2032,7 @@ void PerimeterGenerator::process_arachne()
         // collapse too narrow infill areas
         const auto    min_perimeter_infill_spacing = coord_t(solid_infill_spacing * (1. - INSET_OVERLAP_TOLERANCE));
         // append infill areas to fill_surfaces
-        if (!m_spiral_vase && this->config->detect_overhang_wall && this->config->wave_overhangs.value &&
+        if (!m_spiral_vase && this->config->wave_overhangs.value &&
             this->lower_slices != nullptr && !this->m_lower_slices_polygons.empty() &&
             this->config->wall_loops > 0 && this->layer_id > this->object_config->raft_layers) {
             const int perimeter_count = loop_number + 1;

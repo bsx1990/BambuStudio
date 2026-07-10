@@ -65,6 +65,12 @@ TEST_CASE("Wave overhang options can be materialized for older presets", "[WaveO
     CHECK(config.opt_enum<WaveOverhangPattern>("wave_overhang_pattern") == WaveOverhangPattern::Smart);
     CHECK(config.opt_float("wave_overhang_line_spacing") == Approx(0.35));
     CHECK(config.opt_float("wave_overhang_print_speed") == Approx(2.0));
+    CHECK_FALSE(config.opt_bool("wave_overhang_debug_gcode"));
+
+    const ConfigOptionDef *outer_perimeters = print_config_def.get("wave_overhang_outer_perimeters");
+    REQUIRE(outer_perimeters != nullptr);
+    CHECK(outer_perimeters->min == 0);
+    CHECK(outer_perimeters->max == 1);
 }
 
 TEST_CASE("Wave overhang options are normalized into legacy print presets", "[WaveOverhangs]")
