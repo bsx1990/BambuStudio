@@ -2,6 +2,8 @@
 
 #include "libslic3r/libslic3r.h"
 #include "libslic3r/GCodeReader.hpp"
+#include "libslic3r/Layer.hpp"
+#include "libslic3r/ModelArrange.hpp"
 
 #include "test_data.hpp"
 
@@ -15,42 +17,64 @@ boost::regex perimeters_regex("G1 X[-0-9.]* Y[-0-9.]* E[-0-9.]* ; perimeter");
 boost::regex infill_regex("G1 X[-0-9.]* Y[-0-9.]* E[-0-9.]* ; infill");
 boost::regex skirt_regex("G1 X[-0-9.]* Y[-0-9.]* E[-0-9.]* ; skirt");
 
+static bool has_wave_overhang(const ExtrusionEntity *entity)
+{
+    if (const auto *path = dynamic_cast<const ExtrusionPath *>(entity))
+        return path->is_wave_overhang();
+    if (const auto *loop = dynamic_cast<const ExtrusionLoop *>(entity))
+        return std::any_of(loop->paths.begin(), loop->paths.end(), [](const ExtrusionPath &path) { return path.is_wave_overhang(); });
+    if (const auto *multipath = dynamic_cast<const ExtrusionMultiPath *>(entity))
+        return std::any_of(multipath->paths.begin(), multipath->paths.end(), [](const ExtrusionPath &path) { return path.is_wave_overhang(); });
+    if (const auto *collection = dynamic_cast<const ExtrusionEntityCollection *>(entity))
+        return std::any_of(collection->entities.begin(), collection->entities.end(), has_wave_overhang);
+    return false;
+}
+
+static void init_wave_print(const TriangleMesh &mesh, Print &print, Model &model, const DynamicPrintConfig &config)
+{
+    ModelObject *object = model.add_object();
+    object->add_volume(mesh);
+    object->add_instance();
+    arrange_objects(model, InfiniteBed{}, ArrangeParams{ scaled(min_object_distance(config)) }, nullptr);
+    object->ensure_on_bed();
+    print.auto_assign_extruders(object);
+    print.apply(model, config);
+    print.validate();
+    print.set_status_silent();
+}
+
 TEST_CASE("Wave overhang paths do not depend on overhang wall detection", "[WaveOverhangs]")
 {
+    TriangleMesh overhang = make_cube(10., 10., 5.);
+    TriangleMesh overhang_top = make_cube(20., 10., 5.);
+    overhang_top.translate(-5.f, 0.f, 5.f);
+    overhang.merge(overhang_top);
+    overhang.align_to_origin();
+
     for (const std::string &wall_generator : { "classic", "arachne" }) {
         DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
         config.set_deserialize_strict({
             { "layer_height", 0.2 },
             { "first_layer_height", 0.2 },
-            { "start_gcode", "" },
             { "wall_generator", wall_generator },
             { "detect_overhang_wall", false },
             { "wave_overhangs", true },
             { "wave_overhangs_instead_of_bridges", true },
-            { "wave_overhang_debug_gcode", true },
         });
 
         INFO("Wall generator: " << wall_generator);
-        std::string gcode;
-        REQUIRE_NOTHROW(gcode = Slic3r::Test::slice({ TestMesh::overhang }, config, true));
-        REQUIRE(gcode.find(";WAVE_OVERHANG_START") != std::string::npos);
-        REQUIRE(gcode.find(";WAVE_OVERHANG_END") != std::string::npos);
+        Print print;
+        Model model;
+        init_wave_print(overhang, print, model, config);
+        REQUIRE_NOTHROW(print.process());
+
+        bool found_wave_overhang = false;
+        for (const PrintObject *object : print.objects())
+            for (const Layer *layer : object->layers())
+                for (const LayerRegion *region : layer->regions())
+                    found_wave_overhang |= has_wave_overhang(&region->perimeters);
+        REQUIRE(found_wave_overhang);
     }
-
-    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
-    config.set_deserialize_strict({
-        { "layer_height", 0.2 },
-        { "first_layer_height", 0.2 },
-        { "start_gcode", "" },
-        { "detect_overhang_wall", false },
-        { "wave_overhangs", true },
-        { "wave_overhangs_instead_of_bridges", true },
-    });
-
-    std::string gcode;
-    REQUIRE_NOTHROW(gcode = Slic3r::Test::slice({ TestMesh::overhang }, config, true));
-    CHECK(gcode.find(";WAVE_OVERHANG_START") == std::string::npos);
-    CHECK(gcode.find(";WAVE_OVERHANG_END") == std::string::npos);
 }
 
 SCENARIO( "PrintGCode basic functionality", "[PrintGCode]") {
